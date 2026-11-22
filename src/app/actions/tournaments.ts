@@ -183,6 +183,124 @@ export async function importTournamentJsonAction(input: {
   return { ok: true, count: rows.length };
 }
 
+/** Update basic tournament settings (title/date/courts). */
+export async function updateTournamentAction(input: {
+  tournamentId: string;
+  title: string;
+  playedOn: string;
+  courts: number;
+}): Promise<{ ok: boolean; error?: string }> {
+  await requireRole(["coach", "admin"]);
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("tournaments")
+    .update({
+      title: input.title.trim() || "Мини-турнир",
+      played_on: input.playedOn,
+      courts: Math.max(1, Math.min(12, input.courts || 4)),
+    })
+    .eq("id", input.tournamentId);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath(`/coach/tournaments/${input.tournamentId}`);
+  revalidatePath("/coach/tournaments");
+  revalidatePath("/athlete/tournaments");
+  return { ok: true };
+}
+
+/** Rename a participant row (free-text label for pairs/guests). */
+export async function renamePlayerAction(input: {
+  playerId: string;
+  tournamentId: string;
+  displayName: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  await requireRole(["coach", "admin"]);
+  const name = input.displayName.trim();
+  if (!name) return { ok: false, error: "empty_name" };
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("tournament_players")
+    .update({ display_name: name })
+    .eq("id", input.playerId);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath(`/coach/tournaments/${input.tournamentId}`);
+  revalidatePath("/athlete/tournaments");
+  return { ok: true };
+}
+
+/** Append a participant to an existing tournament (seed = max + 1). */
+export async function addTournamentPlayerAction(input: {
+  tournamentId: string;
+  displayName: string;
+  athleteId: string | null;
+  partnerAthleteId?: string | null;
+}): Promise<{ ok: boolean; error?: string }> {
+  await requireRole(["coach", "admin"]);
+  const name = input.displayName.trim();
+  if (!name) return { ok: false, error: "empty_name" };
+  const supabase = await createClient();
+  const [{ data: tRes }, { data: maxRows }] = await Promise.all([
+    supabase.from("tournaments").select("format").eq("id", input.tournamentId).single(),
+    supabase
+      .from("tournament_players")
+      .select("seed")
+      .eq("tournament_id", input.tournamentId)
+      .order("seed", { ascending: false })
+      .limit(1),
+  ]);
+  const format = (tRes as { format?: string } | null)?.format ?? "singles";
+  const seed = ((maxRows as { seed: number }[] | null)?.[0]?.seed ?? -1) + 1;
+  const { error } = await supabase.from("tournament_players").insert({
+    tournament_id: input.tournamentId,
+    seed,
+    display_name: name,
+    athlete_id: input.athleteId || null,
+    partner_athlete_id: format === "singles" ? null : input.partnerAthleteId || null,
+  });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath(`/coach/tournaments/${input.tournamentId}`);
+  revalidatePath("/coach/tournaments");
+  revalidatePath("/athlete/tournaments");
+  return { ok: true };
+}
+
+/**
+ * Remove a participant — only the LAST seed is removable so seeds stay
+ * contiguous for the matrix/Berger rounds. Their recorded matches go too.
+ */
+export async function deleteTournamentPlayerAction(input: {
+  playerId: string;
+  tournamentId: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  await requireRole(["coach", "admin"]);
+  const supabase = await createClient();
+  const { data: players } = await supabase
+    .from("tournament_players")
+    .select("id,seed")
+    .eq("tournament_id", input.tournamentId)
+    .order("seed");
+  const list = (players as { id: string; seed: number }[]) ?? [];
+  const last = list[list.length - 1];
+  const target = list.find((p) => p.id === input.playerId);
+  if (!target) return { ok: false, error: "not_found" };
+  if (!last || last.id !== input.playerId || list.length <= 2) {
+    return { ok: false, error: "only_last" };
+  }
+  await supabase
+    .from("tournament_matches")
+    .delete()
+    .eq("tournament_id", input.tournamentId)
+    .or(`player_a_seed.eq.${target.seed},player_b_seed.eq.${target.seed}`);
+  const { error } = await supabase
+    .from("tournament_players")
+    .delete()
+    .eq("id", input.playerId);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath(`/coach/tournaments/${input.tournamentId}`);
+  revalidatePath("/coach/tournaments");
+  revalidatePath("/athlete/tournaments");
+  return { ok: true };
+}
+
 export async function deleteTournamentAction(tournamentId: string): Promise<{ ok: boolean }> {
   await requireRole(["coach", "admin"]);
   const supabase = await createClient();

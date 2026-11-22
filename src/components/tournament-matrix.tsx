@@ -10,11 +10,15 @@ import {
   parseScoreInput,
 } from "@/lib/tournaments";
 import {
+  addTournamentPlayerAction,
   deleteTournamentAction,
+  deleteTournamentPlayerAction,
   importTournamentJsonAction,
   linkPartnerAthleteAction,
   linkPlayerAthleteAction,
+  renamePlayerAction,
   saveMatchScoreAction,
+  updateTournamentAction,
 } from "@/app/actions/tournaments";
 import type { Dictionary } from "@/i18n";
 import type { Tournament, TournamentMatch, TournamentPlayer } from "@/lib/types";
@@ -40,6 +44,12 @@ export function TournamentMatrixView({
   const [, startTransition] = useTransition();
   const [tab, setTab] = useState<"matrix" | "rounds" | "ranking" | "links">("matrix");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [titleDraft, setTitleDraft] = useState(tournament.title);
+  const [dateDraft, setDateDraft] = useState(tournament.played_on);
+  const [courtsDraft, setCourtsDraft] = useState(tournament.courts);
+  const [newPartName, setNewPartName] = useState("");
+  const [newPartAthlete, setNewPartAthlete] = useState<string | null>(null);
+  const [newPartPartner, setNewPartPartner] = useState<string | null>(null);
 
   const sortedPlayers = [...players].sort((a, b) => a.seed - b.seed);
   const n = sortedPlayers.length;
@@ -517,17 +527,89 @@ export function TournamentMatrixView({
         </div>
       )}
 
-      {/* Tab 4: Link tournament rows to system athletes */}
+      {/* Tab 4: Settings, participants & athlete links */}
       {tab === "links" && editable && (
         <div className="space-y-3 rounded-xl border border-border bg-surface p-4">
+          {/* Settings: title / date / courts */}
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-muted">{d.sectionSettings}</p>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="block min-w-40 flex-1">
+                <span className="mb-0.5 block text-[11px] text-muted">{d.fieldName}</span>
+                <input
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-0.5 block text-[11px] text-muted">{d.fieldDate}</span>
+                <input
+                  type="date"
+                  value={dateDraft}
+                  onChange={(e) => setDateDraft(e.target.value)}
+                  className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm"
+                />
+              </label>
+              <label className="block w-16">
+                <span className="mb-0.5 block text-[11px] text-muted">{d.fieldCourts}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={courtsDraft}
+                  onChange={(e) => setCourtsDraft(Number(e.target.value) || 4)}
+                  className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusMsg(d.saving);
+                  startTransition(async () => {
+                    const res = await updateTournamentAction({
+                      tournamentId: tournament.id,
+                      title: titleDraft,
+                      playedOn: dateDraft,
+                      courts: courtsDraft,
+                    });
+                    setStatusMsg(res.ok ? d.savedOk : (res.error ?? d.saveErr));
+                    if (res.ok) router.refresh();
+                  });
+                }}
+                className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold"
+              >
+                {d.saveBtn}
+              </button>
+            </div>
+          </div>
+
           <p className="text-xs text-muted">
             {d.linksHint}
           </p>
           <div className="divide-y divide-border/60 text-sm">
             {sortedPlayers.map((p) => (
               <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="font-medium">
-                  #{p.seed + 1} · {p.display_name}
+                <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <span className="shrink-0 text-xs text-muted">#{p.seed + 1}</span>
+                  <input
+                    key={`${p.id}-${p.display_name}`}
+                    defaultValue={p.display_name}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim();
+                      if (!v || v === p.display_name) return;
+                      startTransition(async () => {
+                        const res = await renamePlayerAction({
+                          playerId: p.id,
+                          tournamentId: tournament.id,
+                          displayName: v,
+                        });
+                        setStatusMsg(res.ok ? d.savedOk : (res.error ?? d.saveErr));
+                        if (res.ok) router.refresh();
+                      });
+                    }}
+                    className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm font-medium"
+                  />
                 </span>
                 <span className="flex items-center gap-1.5">
                   <select
@@ -578,9 +660,114 @@ export function TournamentMatrixView({
                       ))}
                     </select>
                   )}
+                  {p.seed === sortedPlayers[sortedPlayers.length - 1]?.seed &&
+                    sortedPlayers.length > 2 && (
+                      <button
+                        type="button"
+                        title={d.removeLastPlayer}
+                        onClick={() => {
+                          if (!confirm(d.removePlayerConfirm)) return;
+                          startTransition(async () => {
+                            const res = await deleteTournamentPlayerAction({
+                              playerId: p.id,
+                              tournamentId: tournament.id,
+                            });
+                            setStatusMsg(res.ok ? d.savedOk : (res.error ?? d.saveErr));
+                            if (res.ok) router.refresh();
+                          });
+                        }}
+                        className="rounded-lg border border-danger/40 px-2 py-1.5 text-xs text-danger"
+                      >
+                        ✕
+                      </button>
+                    )}
                 </span>
               </div>
             ))}
+          </div>
+
+          {/* Add participant to an existing tournament */}
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-muted">
+              {tournament.format === "singles" ? d.fieldPlayers : d.fieldPairs}
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                value={newPartName}
+                onChange={(e) => setNewPartName(e.target.value)}
+                placeholder={tournament.format === "singles" ? d.playerNamePh : d.pairNamePh}
+                className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm"
+              />
+              <select
+                value={newPartAthlete ?? ""}
+                onChange={(e) => setNewPartAthlete(e.target.value || null)}
+                className="w-36 rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"
+              >
+                <option value="">{d.noAthleteLink}</option>
+                {athletes.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+              {tournament.format !== "singles" && (
+                <select
+                  value={newPartPartner ?? ""}
+                  onChange={(e) => setNewPartPartner(e.target.value || null)}
+                  className="w-36 rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"
+                >
+                  <option value="">{d.noPartnerLink}</option>
+                  {athletes.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const manual = newPartName.trim();
+                  const n1 = athletes.find((a) => a.id === newPartAthlete)?.name ?? "";
+                  const n2 = athletes.find((a) => a.id === newPartPartner)?.name ?? "";
+                  const isPair = tournament.format !== "singles";
+                  const label = isPair
+                    ? n1 && n2
+                      ? `${n1} / ${n2}`
+                      : n1 || n2
+                        ? manual
+                          ? `${n1 || n2} / ${manual}`
+                          : n1 || n2
+                        : manual
+                    : manual || n1;
+                  if (!label) {
+                    setStatusMsg(d.errMinPlayers);
+                    return;
+                  }
+                  setStatusMsg(d.saving);
+                  startTransition(async () => {
+                    const res = await addTournamentPlayerAction({
+                      tournamentId: tournament.id,
+                      displayName: label,
+                      athleteId: newPartAthlete,
+                      partnerAthleteId: isPair ? newPartPartner : null,
+                    });
+                    if (res.ok) {
+                      setNewPartName("");
+                      setNewPartAthlete(null);
+                      setNewPartPartner(null);
+                      setStatusMsg(d.playerAdded);
+                      router.refresh();
+                    } else {
+                      setStatusMsg(res.error ?? d.saveErr);
+                    }
+                  });
+                }}
+                className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold"
+              >
+                {tournament.format === "singles" ? d.addPlayer : d.addPair}
+              </button>
+            </div>
           </div>
           <div className="border-t border-border pt-3">
             <button

@@ -39,13 +39,15 @@ export function TournamentCreateForm({
 
   const nameOf = (id: string | null) => athletes.find((a) => a.id === id)?.name ?? "";
 
-  // A pair's label composes itself from both linked athletes; the coach can
-  // still type free text for pairs with guest players.
+  // A pair's label composes itself from linked athletes AND the free-text
+  // field (used for guest players). Never drop a member silently.
   const pairLabel = (p: Participant) => {
     const n1 = nameOf(p.athleteId);
     const n2 = nameOf(p.partnerAthleteId);
+    const manual = p.name.trim();
     if (n1 && n2) return `${n1} / ${n2}`;
-    return p.name;
+    if (n1 || n2) return manual ? `${n1 || n2} / ${manual}` : n1 || n2;
+    return manual;
   };
 
   const submit = () => {
