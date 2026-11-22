@@ -227,6 +227,32 @@ export async function renamePlayerAction(input: {
   return { ok: true };
 }
 
+/** Update a participant's athlete links AND label in one write. */
+export async function updateTournamentPlayerAction(input: {
+  playerId: string;
+  tournamentId: string;
+  displayName: string;
+  athleteId: string | null;
+  partnerAthleteId?: string | null;
+}): Promise<{ ok: boolean; error?: string }> {
+  await requireRole(["coach", "admin"]);
+  const name = input.displayName.trim();
+  if (!name) return { ok: false, error: "empty_name" };
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("tournament_players")
+    .update({
+      display_name: name,
+      athlete_id: input.athleteId || null,
+      partner_athlete_id: input.partnerAthleteId || null,
+    })
+    .eq("id", input.playerId);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath(`/coach/tournaments/${input.tournamentId}`);
+  revalidatePath("/athlete/tournaments");
+  return { ok: true };
+}
+
 /** Append a participant to an existing tournament (seed = max + 1). */
 export async function addTournamentPlayerAction(input: {
   tournamentId: string;

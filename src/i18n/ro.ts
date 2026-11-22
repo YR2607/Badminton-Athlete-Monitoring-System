@@ -1551,6 +1551,8 @@ const ro: Dictionary = {
     addPair: "+ Adaugă pereche",
     playerNamePh: "Numele jucătorului",
     pairNamePh: "Pereche (Nume / Nume)",
+    guestNamePh: "Numele invitatului",
+    emptyParticipant: "Introduceți numele invitatului sau alegeți un sportiv",
     linkAthlete: "Sportiv în sistem",
     linkPartner: "Partener în sistem",
     noAthleteLink: "— fără legătură / invitat —",

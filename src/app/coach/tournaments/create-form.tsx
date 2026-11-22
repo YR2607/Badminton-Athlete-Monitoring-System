@@ -3,12 +3,14 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createTournamentAction } from "@/app/actions/tournaments";
+import { SlotEditor } from "@/components/tournament-matrix";
 import type { Dictionary } from "@/i18n";
 import type { TournamentFormat } from "@/lib/types";
 
 interface Participant {
-  name: string;
+  nameA: string;
   athleteId: string | null;
+  nameB: string;
   partnerAthleteId: string | null;
 }
 
@@ -29,7 +31,12 @@ export function TournamentCreateForm({
   const [courts, setCourts] = useState(4);
   const [format, setFormat] = useState<TournamentFormat>("singles");
   const [parts, setParts] = useState<Participant[]>(() =>
-    Array.from({ length: 8 }, () => ({ name: "", athleteId: null, partnerAthleteId: null })),
+    Array.from({ length: 8 }, () => ({
+      nameA: "",
+      athleteId: null,
+      nameB: "",
+      partnerAthleteId: null,
+    })),
   );
 
   const isPair = format !== "singles";
@@ -39,15 +46,12 @@ export function TournamentCreateForm({
 
   const nameOf = (id: string | null) => athletes.find((a) => a.id === id)?.name ?? "";
 
-  // A pair's label composes itself from linked athletes AND the free-text
-  // field (used for guest players). Never drop a member silently.
-  const pairLabel = (p: Participant) => {
-    const n1 = nameOf(p.athleteId);
-    const n2 = nameOf(p.partnerAthleteId);
-    const manual = p.name.trim();
-    if (n1 && n2) return `${n1} / ${n2}`;
-    if (n1 || n2) return manual ? `${n1 || n2} / ${manual}` : n1 || n2;
-    return manual;
+  // Each pair slot resolves to the linked athlete's name or the guest text.
+  const labelOf = (p: Participant) => {
+    const a = nameOf(p.athleteId) || p.nameA.trim();
+    if (!isPair) return a;
+    const b = nameOf(p.partnerAthleteId) || p.nameB.trim();
+    return [a, b].filter(Boolean).join(" / ");
   };
 
   const submit = () => {
@@ -59,7 +63,7 @@ export function TournamentCreateForm({
         courts,
         format,
         participants: parts.map((p) => ({
-          displayName: isPair ? pairLabel(p) : p.name,
+          displayName: labelOf(p),
           athleteId: p.athleteId,
           partnerAthleteId: isPair ? p.partnerAthleteId : null,
         })),
@@ -71,37 +75,6 @@ export function TournamentCreateForm({
       }
     });
   };
-
-  const athleteSelect = (
-    idx: number,
-    field: "athleteId" | "partnerAthleteId",
-    ph: string,
-    linked: string | null,
-  ) => (
-    <select
-      value={linked ?? ""}
-      onChange={(e) => {
-        const id = e.target.value || null;
-        const p = parts[idx];
-        const next: Partial<Participant> = { [field]: id };
-        // Keep the free-text label in sync while it still looks auto-generated.
-        const n1 = field === "athleteId" ? nameOf(id) : nameOf(p.athleteId);
-        const n2 = field === "partnerAthleteId" ? nameOf(id) : nameOf(p.partnerAthleteId);
-        if (isPair && n1 && n2) next.name = `${n1} / ${n2}`;
-        else if (!isPair && !p.name) next.name = nameOf(id);
-        setPart(idx, next);
-      }}
-      title={field === "athleteId" ? d.linkAthlete : d.linkPartner}
-      className="w-36 shrink-0 rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"
-    >
-      <option value="">{ph}</option>
-      {athletes.map((a) => (
-        <option key={a.id} value={a.id}>
-          {a.name}
-        </option>
-      ))}
-    </select>
-  );
 
   return (
     <div className="space-y-3">
@@ -167,25 +140,41 @@ export function TournamentCreateForm({
         <div className="mb-1 text-xs text-muted">
           {isPair ? d.fieldPairs : d.fieldPlayers}
         </div>
-        <div className="grid gap-1.5 sm:grid-cols-2">
+        <div className="grid gap-1.5">
           {parts.map((p, i) => (
             <div key={i} className="flex items-center gap-1.5">
               <span className="w-5 shrink-0 text-center text-xs text-muted">{i + 1}</span>
-              <input
-                value={p.name}
-                onChange={(e) => setPart(i, { name: e.target.value })}
-                placeholder={isPair ? d.pairNamePh : d.playerNamePh}
-                className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm"
+              <SlotEditor
+                athleteId={p.athleteId}
+                guest={p.nameA}
+                athletes={athletes}
+                d={d}
+                onAthlete={(v) => setPart(i, { athleteId: v })}
+                onGuest={(v) => setPart(i, { nameA: v })}
               />
-              {athleteSelect(i, "athleteId", d.noAthleteLink, p.athleteId)}
-              {isPair && athleteSelect(i, "partnerAthleteId", d.noPartnerLink, p.partnerAthleteId)}
+              {isPair && (
+                <>
+                  <span className="shrink-0 text-muted">/</span>
+                  <SlotEditor
+                    athleteId={p.partnerAthleteId}
+                    guest={p.nameB}
+                    athletes={athletes}
+                    d={d}
+                    onAthlete={(v) => setPart(i, { partnerAthleteId: v })}
+                    onGuest={(v) => setPart(i, { nameB: v })}
+                  />
+                </>
+              )}
             </div>
           ))}
         </div>
         <button
           type="button"
           onClick={() =>
-            setParts((prev) => [...prev, { name: "", athleteId: null, partnerAthleteId: null }])
+            setParts((prev) => [
+              ...prev,
+              { nameA: "", athleteId: null, nameB: "", partnerAthleteId: null },
+            ])
           }
           className="mt-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium"
         >

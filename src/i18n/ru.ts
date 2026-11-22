@@ -1553,6 +1553,8 @@ const ru = {
     addPair: "+ Добавить пару",
     playerNamePh: "Имя игрока",
     pairNamePh: "Пара (Имя / Имя)",
+    guestNamePh: "Имя гостя",
+    emptyParticipant: "Укажите имя гостя или выберите спортсмена",
     linkAthlete: "Спортсмен в системе",
     linkPartner: "Партнёр в системе",
     noAthleteLink: "— без привязки / гость —",

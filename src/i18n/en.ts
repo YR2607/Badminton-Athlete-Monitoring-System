@@ -1551,6 +1551,8 @@ const en: Dictionary = {
     addPair: "+ Add pair",
     playerNamePh: "Player name",
     pairNamePh: "Pair (Name / Name)",
+    guestNamePh: "Guest name",
+    emptyParticipant: "Enter a guest name or pick an athlete",
     linkAthlete: "Athlete in the system",
     linkPartner: "Partner in the system",
     noAthleteLink: "— no link / guest —",

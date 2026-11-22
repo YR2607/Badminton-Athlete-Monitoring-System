@@ -14,11 +14,9 @@ import {
   deleteTournamentAction,
   deleteTournamentPlayerAction,
   importTournamentJsonAction,
-  linkPartnerAthleteAction,
-  linkPlayerAthleteAction,
-  renamePlayerAction,
   saveMatchScoreAction,
   updateTournamentAction,
+  updateTournamentPlayerAction,
 } from "@/app/actions/tournaments";
 import type { Dictionary } from "@/i18n";
 import type { Tournament, TournamentMatch, TournamentPlayer } from "@/lib/types";
@@ -47,9 +45,10 @@ export function TournamentMatrixView({
   const [titleDraft, setTitleDraft] = useState(tournament.title);
   const [dateDraft, setDateDraft] = useState(tournament.played_on);
   const [courtsDraft, setCourtsDraft] = useState(tournament.courts);
-  const [newPartName, setNewPartName] = useState("");
-  const [newPartAthlete, setNewPartAthlete] = useState<string | null>(null);
-  const [newPartPartner, setNewPartPartner] = useState<string | null>(null);
+  const [npA, setNpA] = useState<string | null>(null);
+  const [npGA, setNpGA] = useState("");
+  const [npB, setNpB] = useState<string | null>(null);
+  const [npGB, setNpGB] = useState("");
 
   const sortedPlayers = [...players].sort((a, b) => a.seed - b.seed);
   const n = sortedPlayers.length;
@@ -589,100 +588,20 @@ export function TournamentMatrixView({
           </p>
           <div className="divide-y divide-border/60 text-sm">
             {sortedPlayers.map((p) => (
-              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span className="shrink-0 text-xs text-muted">#{p.seed + 1}</span>
-                  <input
-                    key={`${p.id}-${p.display_name}`}
-                    defaultValue={p.display_name}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim();
-                      if (!v || v === p.display_name) return;
-                      startTransition(async () => {
-                        const res = await renamePlayerAction({
-                          playerId: p.id,
-                          tournamentId: tournament.id,
-                          displayName: v,
-                        });
-                        setStatusMsg(res.ok ? d.savedOk : (res.error ?? d.saveErr));
-                        if (res.ok) router.refresh();
-                      });
-                    }}
-                    className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm font-medium"
-                  />
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <select
-                    defaultValue={p.athlete_id ?? ""}
-                    onChange={(e) => {
-                      const val = e.target.value || null;
-                      startTransition(async () => {
-                        await linkPlayerAthleteAction({
-                          playerId: p.id,
-                          tournamentId: tournament.id,
-                          athleteId: val,
-                        });
-                        setStatusMsg(d.linkSaved.replace("{name}", p.display_name));
-                        router.refresh();
-                      });
-                    }}
-                    className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs"
-                  >
-                    <option value="">{d.guest}</option>
-                    {athletes.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                  {tournament.format !== "singles" && (
-                    <select
-                      defaultValue={p.partner_athlete_id ?? ""}
-                      onChange={(e) => {
-                        const val = e.target.value || null;
-                        startTransition(async () => {
-                          await linkPartnerAthleteAction({
-                            playerId: p.id,
-                            tournamentId: tournament.id,
-                            partnerAthleteId: val,
-                          });
-                          setStatusMsg(d.linkSaved.replace("{name}", p.display_name));
-                          router.refresh();
-                        });
-                      }}
-                      className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs"
-                    >
-                      <option value="">{d.noPartnerLink}</option>
-                      {athletes.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {p.seed === sortedPlayers[sortedPlayers.length - 1]?.seed &&
-                    sortedPlayers.length > 2 && (
-                      <button
-                        type="button"
-                        title={d.removeLastPlayer}
-                        onClick={() => {
-                          if (!confirm(d.removePlayerConfirm)) return;
-                          startTransition(async () => {
-                            const res = await deleteTournamentPlayerAction({
-                              playerId: p.id,
-                              tournamentId: tournament.id,
-                            });
-                            setStatusMsg(res.ok ? d.savedOk : (res.error ?? d.saveErr));
-                            if (res.ok) router.refresh();
-                          });
-                        }}
-                        className="rounded-lg border border-danger/40 px-2 py-1.5 text-xs text-danger"
-                      >
-                        ✕
-                      </button>
-                    )}
-                </span>
-              </div>
+              <ParticipantRow
+                key={p.id}
+                p={p}
+                isPair={tournament.format !== "singles"}
+                athletes={athletes}
+                tournamentId={tournament.id}
+                d={d}
+                canRemove={
+                  p.seed === sortedPlayers[sortedPlayers.length - 1]?.seed &&
+                  sortedPlayers.length > 2
+                }
+                onStatus={setStatusMsg}
+                onRefresh={() => router.refresh()}
+              />
             ))}
           </div>
 
@@ -692,54 +611,40 @@ export function TournamentMatrixView({
               {tournament.format === "singles" ? d.fieldPlayers : d.fieldPairs}
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
-              <input
-                value={newPartName}
-                onChange={(e) => setNewPartName(e.target.value)}
-                placeholder={tournament.format === "singles" ? d.playerNamePh : d.pairNamePh}
-                className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm"
+              <SlotEditor
+                athleteId={npA}
+                guest={npGA}
+                athletes={athletes}
+                d={d}
+                onAthlete={setNpA}
+                onGuest={setNpGA}
               />
-              <select
-                value={newPartAthlete ?? ""}
-                onChange={(e) => setNewPartAthlete(e.target.value || null)}
-                className="w-36 rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"
-              >
-                <option value="">{d.noAthleteLink}</option>
-                {athletes.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
               {tournament.format !== "singles" && (
-                <select
-                  value={newPartPartner ?? ""}
-                  onChange={(e) => setNewPartPartner(e.target.value || null)}
-                  className="w-36 rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"
-                >
-                  <option value="">{d.noPartnerLink}</option>
-                  {athletes.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <span className="text-muted">/</span>
+                  <SlotEditor
+                    athleteId={npB}
+                    guest={npGB}
+                    athletes={athletes}
+                    d={d}
+                    onAthlete={setNpB}
+                    onGuest={setNpGB}
+                  />
+                </>
               )}
               <button
                 type="button"
                 onClick={() => {
-                  const manual = newPartName.trim();
-                  const n1 = athletes.find((a) => a.id === newPartAthlete)?.name ?? "";
-                  const n2 = athletes.find((a) => a.id === newPartPartner)?.name ?? "";
                   const isPair = tournament.format !== "singles";
+                  const nameOf = (id: string | null) =>
+                    athletes.find((a) => a.id === id)?.name ?? "";
                   const label = isPair
-                    ? n1 && n2
-                      ? `${n1} / ${n2}`
-                      : n1 || n2
-                        ? manual
-                          ? `${n1 || n2} / ${manual}`
-                          : n1 || n2
-                        : manual
-                    : manual || n1;
+                    ? [npA ? nameOf(npA) : npGA.trim(), npB ? nameOf(npB) : npGB.trim()]
+                        .filter(Boolean)
+                        .join(" / ")
+                    : npA
+                      ? nameOf(npA)
+                      : npGA.trim();
                   if (!label) {
                     setStatusMsg(d.errMinPlayers);
                     return;
@@ -749,13 +654,14 @@ export function TournamentMatrixView({
                     const res = await addTournamentPlayerAction({
                       tournamentId: tournament.id,
                       displayName: label,
-                      athleteId: newPartAthlete,
-                      partnerAthleteId: isPair ? newPartPartner : null,
+                      athleteId: npA,
+                      partnerAthleteId: isPair ? npB : null,
                     });
                     if (res.ok) {
-                      setNewPartName("");
-                      setNewPartAthlete(null);
-                      setNewPartPartner(null);
+                      setNpA(null);
+                      setNpGA("");
+                      setNpB(null);
+                      setNpGB("");
                       setStatusMsg(d.playerAdded);
                       router.refresh();
                     } else {
@@ -785,6 +691,182 @@ export function TournamentMatrixView({
             </button>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** One tournament slot: pick a system athlete OR type a guest name. */
+export function SlotEditor({
+  athleteId,
+  guest,
+  athletes,
+  d,
+  onAthlete,
+  onGuest,
+  onGuestBlur,
+}: {
+  athleteId: string | null;
+  guest: string;
+  athletes: { id: string; name: string }[];
+  d: Dictionary["tournaments"];
+  onAthlete: (id: string | null) => void;
+  onGuest: (name: string) => void;
+  onGuestBlur?: (name: string) => void;
+}) {
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+      <select
+        value={athleteId ?? ""}
+        onChange={(e) => onAthlete(e.target.value || null)}
+        className="w-36 shrink-0 rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"
+      >
+        <option value="">{d.guest}</option>
+        {athletes.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </select>
+      {!athleteId && (
+        <input
+          value={guest}
+          onChange={(e) => onGuest(e.target.value)}
+          onBlur={(e) => onGuestBlur?.(e.target.value)}
+          placeholder={d.guestNamePh}
+          className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm"
+        />
+      )}
+    </span>
+  );
+}
+
+/**
+ * One participant row in the links tab. Each slot of a pair is edited
+ * independently: athlete select + guest-name field. The stored
+ * display_name is recomposed as "A / B" so slot ownership stays clear.
+ */
+function ParticipantRow({
+  p,
+  isPair,
+  athletes,
+  tournamentId,
+  d,
+  canRemove,
+  onStatus,
+  onRefresh,
+}: {
+  p: TournamentPlayer;
+  isPair: boolean;
+  athletes: { id: string; name: string }[];
+  tournamentId: string;
+  d: Dictionary["tournaments"];
+  canRemove: boolean;
+  onStatus: (msg: string | null) => void;
+  onRefresh: () => void;
+}) {
+  const [, startTransition] = useTransition();
+  const parts = p.display_name.split(" / ");
+  const [aId, setAId] = useState<string | null>(p.athlete_id);
+  const [bId, setBId] = useState<string | null>(p.partner_athlete_id);
+  const [gA, setGA] = useState((parts[0] ?? "").trim());
+  const [gB, setGB] = useState((parts[1] ?? "").trim());
+
+  const nameOf = (id: string | null) => athletes.find((a) => a.id === id)?.name ?? "";
+
+  const commit = (o?: {
+    aId?: string | null;
+    bId?: string | null;
+    gA?: string;
+    gB?: string;
+  }) => {
+    const na = o && "aId" in o ? (o.aId ?? null) : aId;
+    const nb = o && "bId" in o ? (o.bId ?? null) : bId;
+    const ga = o?.gA ?? gA;
+    const gb = o?.gB ?? gB;
+    const label = isPair
+      ? [na ? nameOf(na) : ga.trim(), nb ? nameOf(nb) : gb.trim()]
+          .filter(Boolean)
+          .join(" / ")
+      : na
+        ? nameOf(na)
+        : ga.trim();
+    if (!label) {
+      onStatus(d.emptyParticipant);
+      return;
+    }
+    if (
+      label === p.display_name &&
+      na === p.athlete_id &&
+      (isPair ? nb : null) === p.partner_athlete_id
+    ) {
+      return;
+    }
+    onStatus(d.saving);
+    startTransition(async () => {
+      const res = await updateTournamentPlayerAction({
+        playerId: p.id,
+        tournamentId,
+        displayName: label,
+        athleteId: na,
+        partnerAthleteId: isPair ? nb : null,
+      });
+      onStatus(res.ok ? d.savedOk : (res.error ?? d.saveErr));
+      if (res.ok) onRefresh();
+    });
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 py-2">
+      <span className="w-6 shrink-0 text-xs text-muted">#{p.seed + 1}</span>
+      <SlotEditor
+        athleteId={aId}
+        guest={gA}
+        athletes={athletes}
+        d={d}
+        onAthlete={(v) => {
+          setAId(v);
+          commit({ aId: v });
+        }}
+        onGuest={setGA}
+        onGuestBlur={(v) => commit({ gA: v })}
+      />
+      {isPair && (
+        <>
+          <span className="text-muted">/</span>
+          <SlotEditor
+            athleteId={bId}
+            guest={gB}
+            athletes={athletes}
+            d={d}
+            onAthlete={(v) => {
+              setBId(v);
+              commit({ bId: v });
+            }}
+            onGuest={setGB}
+            onGuestBlur={(v) => commit({ gB: v })}
+          />
+        </>
+      )}
+      {canRemove && (
+        <button
+          type="button"
+          title={d.removeLastPlayer}
+          onClick={() => {
+            if (!confirm(d.removePlayerConfirm)) return;
+            startTransition(async () => {
+              const res = await deleteTournamentPlayerAction({
+                playerId: p.id,
+                tournamentId,
+              });
+              onStatus(res.ok ? d.savedOk : (res.error ?? d.saveErr));
+              if (res.ok) onRefresh();
+            });
+          }}
+          className="rounded-lg border border-danger/40 px-2 py-1.5 text-xs text-danger"
+        >
+          ✕
+        </button>
       )}
     </div>
   );
