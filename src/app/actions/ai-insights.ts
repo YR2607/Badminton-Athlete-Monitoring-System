@@ -207,7 +207,7 @@ export async function analyzeAthlete(
   const tz = ctx.me.timezone ?? "UTC";
   const period = range ? (validRange(range, tz) ?? undefined) : undefined;
   if (range && !period) return err("invalid_range");
-  const kind = period ? `athlete_on_demand:${period.from}:${period.to}` : "athlete_on_demand";
+  const kind = (period ? `athlete_on_demand:${period.from}:${period.to}` : "athlete_on_demand") + `:${PROMPT_VERSION}`;
   const cached = await cachedInsight(ctx.supabase, kind, "athlete", athleteId, todayInTz(tz));
   if (cached) {
     const names = await fetchNameMap(ctx.supabase, [athleteId]);
@@ -369,7 +369,7 @@ export async function analyzeGroup(
   const tz = me.timezone ?? "UTC";
   const period = range ? (validRange(range, tz) ?? undefined) : undefined;
   if (range && !period) return err("invalid_range");
-  const kind = period ? `group_briefing:${period.from}:${period.to}` : "group_briefing";
+  const kind = (period ? `group_briefing:${period.from}:${period.to}` : "group_briefing") + `:${PROMPT_VERSION}`;
   const cached = await cachedInsight(supabase, kind, "group", groupId, todayInTz(tz));
   if (cached) {
     const { data: members } = await supabase

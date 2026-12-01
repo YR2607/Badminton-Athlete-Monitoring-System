@@ -145,3 +145,43 @@ describe("summarizeAthleteData", () => {
     expect(ctx.post_training.leg_fatigue_avg).toBe(9);
   });
 });
+
+describe("summarizeGroup training counts", () => {
+  it("counts distinct training days, not per-athlete rows", async () => {
+    const { summarizeGroup } = await import("@/lib/ai/context");
+    const athlete = (dates: string[], auPerSession: number) =>
+      summarizeAthleteData({
+        ...base,
+        sessions: dates.map(
+          (d) =>
+            ({
+              session_load: auPerSession,
+              session_rpe: 5,
+              started_at: `${d}T12:00:00Z`,
+            }) as TrainingSession,
+        ),
+      });
+    // 20 athletes all trained the same 3 days = 60 rows but only 3 training days.
+    const ctxs = Array.from({ length: 20 }, () =>
+      athlete(["2026-11-03", "2026-11-05", "2026-11-07"], 400),
+    );
+    const g = summarizeGroup("U15", ctxs);
+    expect(g.training_days).toBe(3);
+    expect(g.athlete_session_participations).toBe(60);
+    expect(g.total_athlete_au).toBe(24000);
+    expect(g.avg_au_per_athlete).toBe(1200);
+  });
+
+  it("keeps per-athlete session dates for dedup", () => {
+    const ctx = summarizeAthleteData({
+      ...base,
+      sessions: [
+        { session_load: 100, session_rpe: 5, started_at: "2026-11-03T09:00:00Z" } as TrainingSession,
+        { session_load: 100, session_rpe: 5, started_at: "2026-11-03T17:00:00Z" } as TrainingSession,
+        { session_load: 100, session_rpe: 5, started_at: "2026-11-05T09:00:00Z" } as TrainingSession,
+      ],
+    });
+    expect(ctx.load.sessions).toBe(3);
+    expect(ctx.load.session_dates).toEqual(["2026-11-03", "2026-11-05"]);
+  });
+});

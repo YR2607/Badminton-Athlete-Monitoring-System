@@ -59,6 +59,8 @@ export interface AthleteContext {
   };
   load: {
     sessions: number;
+    /** Distinct in-period dates this athlete trained — used for group training-day dedup. */
+    session_dates: string[];
     total_au: number;
     avg_au_per_session: number | null;
     max_single_session_au: number | null;
@@ -148,6 +150,9 @@ export function summarizeAthleteData(input: {
     },
     load: {
       sessions: input.sessions.length,
+      session_dates: [
+        ...new Set(input.sessions.map((s) => s.started_at.slice(0, 10))),
+      ].sort(),
       total_au: round1(loads.reduce((a, b) => a + b, 0)),
       avg_au_per_session: avg(loads),
       max_single_session_au: loads.length ? Math.max(...loads) : null,
@@ -191,8 +196,13 @@ export interface GroupContext {
   wellness_avg_7d: number | null;
   open_alerts: { priority: number; review_load: number; attention: number; normal: number };
   athletes_with_acute_7d: number;
-  sessions_total: number;
-  total_au: number;
+  /** Distinct days at least one group athlete trained — NOT the sum of rows. */
+  training_days: number;
+  /** Sum of per-athlete session rows (20 athletes at one training = 20). */
+  athlete_session_participations: number;
+  /** Sum of individual session loads across all athletes (athlete-AU). */
+  total_athlete_au: number;
+  avg_au_per_athlete: number | null;
   /** Compact per-athlete rollup — lets the model name who to watch. */
   roster: {
     code: string;
@@ -213,6 +223,11 @@ export function summarizeGroup(name: string, ctxs: AthleteContext[]): GroupConte
   for (const c of ctxs)
     for (const a of c.alerts_open)
       if (a.severity in sev) sev[a.severity as keyof typeof sev]++;
+  // training_sessions has ONE ROW PER ATHLETE — summing rows counts
+  // participations, not events. Distinct union of session dates is the
+  // number of days the group actually trained.
+  const trainingDays = new Set(ctxs.flatMap((c) => c.load.session_dates)).size;
+  const totalAu = round1(ctxs.reduce((a, c) => a + c.load.total_au, 0));
   return {
     group_name: name,
     period: ctxs[0]?.period ?? { from: "", to: "" },
@@ -226,8 +241,10 @@ export function summarizeGroup(name: string, ctxs: AthleteContext[]): GroupConte
     ),
     open_alerts: sev,
     athletes_with_acute_7d: ctxs.filter((c) => c.acute.pain_reports_7d > 0).length,
-    sessions_total: ctxs.reduce((a, c) => a + c.load.sessions, 0),
-    total_au: round1(ctxs.reduce((a, c) => a + c.load.total_au, 0)),
+    training_days: trainingDays,
+    athlete_session_participations: ctxs.reduce((a, c) => a + c.load.sessions, 0),
+    total_athlete_au: totalAu,
+    avg_au_per_athlete: ctxs.length ? round1(totalAu / ctxs.length) : null,
     roster: ctxs.map((c) => ({
       code: c.athlete_code,
       checkins: c.wellbeing.checkins,
@@ -327,11 +344,11 @@ export async function fetchAthleteContext(
   const testById = new Map(((tests as FieldTest[]) ?? []).map((t) => [t.id, t]));
   const inRange = (d: string) => d >= from && d <= to;
   const ck = ((checkins as MorningCheckin[]) ?? []).filter((c) => inRange(c.checkin_date));
-  const ss = ((sessions as TrainingSession[]) ?? []).filter(
-    (s) => s.started_at.slice(0, 10) >= from,
+  const ss = ((sessions as TrainingSession[]) ?? []).filter((s) =>
+    inRange(s.started_at.slice(0, 10)),
   );
-  const ps = ((posts as PostTrainingCheckin[]) ?? []).filter(
-    (p) => p.submitted_at.slice(0, 10) >= from,
+  const ps = ((posts as PostTrainingCheckin[]) ?? []).filter((p) =>
+    inRange(p.submitted_at.slice(0, 10)),
   );
 
   return summarizeAthleteData({

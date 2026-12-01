@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
     .from("ai_analysis_runs")
     .select("subject_id")
     .eq("run_date", today)
-    .eq("kind", "athlete_daily");
+    .eq("kind", `athlete_daily:${PROMPT_VERSION}`);
   const doneIds = new Set(((done as { subject_id: string }[]) ?? []).map((r) => r.subject_id));
 
   const { data: athletes } = await admin
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
     // get 23505 and skip — no duplicate insights can be produced.
     const { data: run, error: runErr } = await admin
       .from("ai_analysis_runs")
-      .insert({ run_date: today, kind: "athlete_daily", subject_type: "athlete", subject_id: a.id, status: "running" })
+      .insert({ run_date: today, kind: `athlete_daily:${PROMPT_VERSION}`, subject_type: "athlete", subject_id: a.id, status: "running" })
       .select("id")
       .single();
     if (runErr) {
